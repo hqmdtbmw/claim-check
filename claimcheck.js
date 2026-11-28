@@ -626,3 +626,39 @@ export function saveHistory(storage, history) {
     // storage unavailable, the page still works without history
   }
 }
+
+// The plain-text version of the recent checks list, for the
+// download button. One check after another, newest first like
+// the list on the page, with a blank line between them. A check
+// with no verdict yet just leaves that line out, and one with no
+// saved time leaves the date out, so an old entry still exports
+// instead of breaking the file. An empty list exports nothing.
+export function historyExportLines(history) {
+  const list = (history || []).filter(
+    (item) => item && typeof item.claim === "string" && item.claim.trim()
+  );
+  if (list.length === 0) return [];
+  const lines = [];
+  list.forEach((item, i) => {
+    if (i > 0) lines.push("");
+    lines.push(`Claim: ${item.claim.trim()}`);
+    if (item.label) lines.push(`Verdict: ${item.label}`);
+    const when = Number(item.checkedAt);
+    if (Number.isFinite(when) && when > 0) {
+      const date = formatUpdatedDate(new Date(when).toISOString());
+      if (date) lines.push(`Checked: ${date}`);
+    }
+  });
+  return lines;
+}
+
+// The name for the downloaded file, with today's date in it, so
+// a copy saved last week is not overwritten by today's. A broken
+// time just gives the plain name, never an error.
+export function historyExportFilename(now = Date.now()) {
+  const date = new Date(Number(now));
+  if (Number.isNaN(date.getTime())) return "claim-check-history.txt";
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `claim-check-history-${date.getUTCFullYear()}-${month}-${day}.txt`;
+}

@@ -16,6 +16,8 @@ import {
   explainStance,
   extractKeywords,
   filterSourcesByStance,
+  historyExportFilename,
+  historyExportLines,
   isDisambiguationPage,
   isRunShortcut,
   updateHistoryAges,
@@ -42,6 +44,7 @@ const resultsEl = document.getElementById("results");
 const historySection = document.getElementById("history");
 const historyList = document.getElementById("history-list");
 const clearHistoryButton = document.getElementById("clear-history");
+const downloadHistoryButton = document.getElementById("download-history");
 const modeSingleButton = document.getElementById("mode-single");
 const modeBatchButton = document.getElementById("mode-batch");
 const claimLabel = document.getElementById("claim-label");
@@ -115,6 +118,7 @@ form.addEventListener("submit", async (event) => {
 // saved time shows no age, never a wrong one.
 function renderHistory() {
   const history = loadHistory(window.localStorage);
+  downloadHistoryButton.disabled = history.length === 0;
   if (!history.length) {
     historySection.hidden = true;
     historyList.innerHTML = "";
@@ -171,6 +175,24 @@ historyList.addEventListener("click", (event) => {
 clearHistoryButton.addEventListener("click", () => {
   saveHistory(window.localStorage, []);
   renderHistory();
+});
+
+// Download the recent checks as a plain text file, so you can
+// keep a copy or send it to someone without the page. The button
+// is greyed out when there is nothing to download, and the file
+// carries today's date in its name.
+downloadHistoryButton.addEventListener("click", () => {
+  const lines = historyExportLines(loadHistory(window.localStorage));
+  if (lines.length === 0) return;
+  const blob = new Blob([lines.join("\n")], { type: "text/plain" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = historyExportFilename();
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 });
 
 renderHistory();

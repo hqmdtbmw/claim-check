@@ -173,7 +173,14 @@ button[type="submit"]:disabled { opacity: 0.6; cursor: wait; }
   text-decoration-thickness: 2px;
   cursor: pointer;
 }
-#clear-history { margin-top: 8px; font-size: 0.9rem; color: #555; }
+#clear-history,
+#download-history {
+  margin-top: 8px;
+  font-size: 0.9rem;
+  color: #555;
+}
+#download-history { margin-left: 16px; }
+#download-history:disabled { opacity: 0.45; cursor: default; }
 
 .verdict {
   border: 2px solid #111212;

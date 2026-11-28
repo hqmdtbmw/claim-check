@@ -16,6 +16,8 @@ import {
   extractKeywords,
   filterSourcesByStance,
   formatUpdatedDate,
+  historyExportFilename,
+  historyExportLines,
   isDisambiguationPage,
   loadHistory,
   pageUpdatedAt,
@@ -1086,6 +1088,57 @@ describe("history", () => {
     assert.deepEqual(loadHistory(storage), []);
     storage.setItem("claim-check-history", JSON.stringify({ claim: "x" }));
     assert.deepEqual(loadHistory(storage), []);
+  });
+});
+
+describe("history export", () => {
+  it("turns the recent checks into plain text, newest first", () => {
+    const lines = historyExportLines([
+      {
+        claim: "The moon landings were faked",
+        label: "The evidence raises doubts",
+        checkedAt: Date.UTC(2026, 10, 28, 12, 0, 0),
+      },
+      {
+        claim: "Apollo 11 landed the first humans on the Moon",
+        label: "The evidence lines up",
+        checkedAt: Date.UTC(2026, 10, 27, 9, 30, 0),
+      },
+    ]);
+    assert.deepEqual(lines, [
+      "Claim: The moon landings were faked",
+      "Verdict: The evidence raises doubts",
+      "Checked: 28 November 2026",
+      "",
+      "Claim: Apollo 11 landed the first humans on the Moon",
+      "Verdict: The evidence lines up",
+      "Checked: 27 November 2026",
+    ]);
+  });
+
+  it("leaves out the verdict and date lines when an entry has none", () => {
+    const lines = historyExportLines([{ claim: "old claim" }]);
+    assert.deepEqual(lines, ["Claim: old claim"]);
+  });
+
+  it("exports nothing for an empty list, and drops blank claims", () => {
+    assert.deepEqual(historyExportLines([]), []);
+    assert.deepEqual(historyExportLines(null), []);
+    assert.deepEqual(
+      historyExportLines([{ claim: "   " }, { claim: "real claim", label: "Mixed picture", checkedAt: 1 }]),
+      ["Claim: real claim", "Verdict: Mixed picture", "Checked: 1 January 1970"]
+    );
+  });
+
+  it("names the file with today's date", () => {
+    assert.equal(
+      historyExportFilename(Date.UTC(2026, 10, 28, 12, 0, 0)),
+      "claim-check-history-2026-11-28.txt"
+    );
+  });
+
+  it("falls back to the plain name when the time is broken", () => {
+    assert.equal(historyExportFilename("not a time"), "claim-check-history.txt");
   });
 });
 
