@@ -77,7 +77,13 @@ function makeStorage(seed = {}) {
 // says otherwise. Every article's extract mentions the claim's
 // key words, so the sorting treats them the same way on both
 // pages. The titles on the two pages never overlap, the way
-// a real offset page works.
+// a real offset page works. The canned extracts for the moon
+// landings claim all line up with it, so the "supports" filter
+// shows every card; the brains claim lands as background, so
+// its cards sit under "related". The tests also prove loading
+// more keeps your place: the filter you picked stays picked,
+// the batch rows you opened stay open, and a fresh check still
+// starts back on All with the first row open.
 function makeFetch(totalHits = 9) {
   const firstPage = ["A", "B", "C", "D", "E"].map(
     (letter) => `Moon Landings ${letter}`
@@ -124,7 +130,10 @@ function makeFetch(totalHits = 9) {
 
 // Load the real app.js once, with the stub page in place, and hand
 // back the elements and the fetch calls. The query string makes
-// each load a fresh copy of the module.
+// each load a fresh copy of the module. The results element hands
+// back one fake evidence list for querySelector, so a filter
+// click has somewhere to put its cards, the way the real page
+// has a list element inside the results.
 async function loadApp(totalHits) {
   loadCount += 1;
   const ids = [
@@ -142,6 +151,8 @@ async function loadApp(totalHits) {
   ];
   const elements = {};
   for (const id of ids) elements[id] = makeElement();
+  const listEl = makeElement();
+  elements["results"].querySelector = () => listEl;
 
   const storage = makeStorage();
   const intervals = [];
@@ -177,6 +188,7 @@ async function loadApp(totalHits) {
 
   return {
     elements,
+    listEl,
     fetchCalls,
   };
 }
@@ -200,6 +212,45 @@ function moreSourcesClick(groupId) {
         closest(selector) {
           return selector === "[data-more-sources]" ? button : null;
         },
+      },
+    },
+  };
+}
+
+// A click on a stance filter button, as the results container
+// would see it in a real browser. The canned extracts for the
+// moon landings claim all line up with it, so "supports" shows
+// every card; the second batch claim lands as background, so
+// "related" shows its cards.
+function filterClick(groupId, stance) {
+  const button = {
+    dataset: { filterGroup: groupId, stance },
+    disabled: false,
+  };
+  return {
+    target: {
+      closest(selector) {
+        return selector === "[data-stance]" ? button : null;
+      },
+    },
+  };
+}
+
+// A click on a batch row heading, as the results container
+// would see it in a real browser. The click runs before the
+// browser flips the row, so the row still holds its old open
+// state when the app reads it.
+function batchRowClick(index, open) {
+  const details = { open, dataset: { batchIndex: String(index) } };
+  const summary = {
+    closest(selector) {
+      return selector === "details.batch-item" ? details : null;
+    },
+  };
+  return {
+    target: {
+      closest(selector) {
+        return selector === "summary" ? summary : null;
       },
     },
   };
@@ -279,5 +330,72 @@ describe("show more sources wiring", () => {
     assert.equal(app.fetchCalls.length, 6);
     assert.match(app.fetchCalls[4], /sroffset=5/);
     assert.match(app.elements["results"].innerHTML, /Moon Landings F/);
+  });
+
+  it("keeps the chosen filter when more sources load, and starts a fresh check on All", async () => {
+    const app = await loadApp(9);
+    app.elements["claim-input"].value = "The moon landings were faked";
+    app.elements["claim-form"].dispatch("submit", submitEvent());
+    await settle();
+
+    app.elements["results"].dispatch(
+      "click",
+      filterClick("single", "supports")
+    );
+    assert.match(app.listEl.innerHTML, /Moon Landings A/);
+
+    const click = moreSourcesClick("single");
+    app.elements["results"].dispatch("click", click.event);
+    await settle();
+
+    const html = app.elements["results"].innerHTML;
+    assert.match(html, /Moon Landings F/);
+    assert.match(html, /9 checked/);
+    assert.match(html, /Supporting \(9\)/);
+    assert.match(html, /data-stance="supports" aria-pressed="true"/);
+    assert.doesNotMatch(html, /Show more sources/);
+
+    // A fresh check starts the filter back on All.
+    app.elements["claim-form"].dispatch("submit", submitEvent());
+    await settle();
+    const fresh = app.elements["results"].innerHTML;
+    assert.match(fresh, /data-stance="all" aria-pressed="true"/);
+    assert.doesNotMatch(fresh, /data-stance="supports" aria-pressed="true"/);
+  });
+
+  it("keeps open batch rows and each claim's filter when more sources load for one claim", async () => {
+    const app = await loadApp(9);
+    app.elements["claim-input"].value =
+      "The moon landings were faked\nHumans use only 10% of their brains";
+    app.elements["claim-form"].dispatch("submit", submitEvent());
+    await settle();
+
+    // Open the second row and close the first, so the first row
+    // is no longer the one open.
+    app.elements["results"].dispatch("click", batchRowClick(1, false));
+    app.elements["results"].dispatch("click", batchRowClick(0, true));
+    // The second claim's sources are all background, so filter
+    // that claim to Background.
+    app.elements["results"].dispatch(
+      "click",
+      filterClick("batch-1", "related")
+    );
+    assert.match(app.listEl.innerHTML, /Moon Landings A/);
+
+    const click = moreSourcesClick("batch-0");
+    app.elements["results"].dispatch("click", click.event);
+    await settle();
+
+    const html = app.elements["results"].innerHTML;
+    assert.match(html, /Moon Landings F/);
+    const rows = html.match(/<details class="batch-item"[^>]*>/g);
+    assert.equal(rows.length, 2);
+    assert.doesNotMatch(rows[0], /open/);
+    assert.match(rows[1], /open/);
+    assert.match(
+      html,
+      /data-filter-group="batch-1" data-stance="related" aria-pressed="true"/
+    );
+    assert.match(html, /2 claims checked/);
   });
 });

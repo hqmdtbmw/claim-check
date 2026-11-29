@@ -312,6 +312,8 @@ async function fetchAndClassify(claim) {
 async function checkClaim(claim) {
   setLoading(true);
   resultsEl.innerHTML = "";
+  // A fresh check starts the filter back on All.
+  filterByGroup.clear();
   setStatus("Searching Wikipedia for evidence…");
 
   // Put the claim in the address bar so the link can be shared.
@@ -340,6 +342,11 @@ async function checkClaim(claim) {
 async function checkBatch(claims) {
   setLoading(true);
   resultsEl.innerHTML = "";
+  // A fresh batch starts the filters back on All and with just
+  // the first row open.
+  filterByGroup.clear();
+  openBatchItems.clear();
+  openBatchItems.add(0);
 
   // Put the whole batch in the address bar so the link can be
   // shared, the same as a single claim. replaceState keeps it
@@ -474,10 +481,11 @@ function evidenceCards(classified, stance = "all") {
 // Questioning, Background, each with how many sources it holds.
 // A stance with no sources in it is greyed out, so clicking it
 // can never leave an empty list. Each set of sources gets its
-// own buttons, so a batch result filters on its own. The buttons
-// are rebuilt with every new check, so the filter always starts
-// back on All. The copy button reads the full list, never the
-// filtered one, so what you copy is not affected by the filter.
+// own buttons, so a batch result filters on its own. A fresh
+// check starts the filter back on All, but loading more sources
+// keeps the filter the reader already picked. The copy button
+// reads the full list, never the filtered one, so what you copy
+// is not affected by the filter.
 const SOURCE_FILTERS = [
   { stance: "all", label: "All" },
   { stance: "supports", label: "Supporting" },
@@ -489,6 +497,19 @@ const SOURCE_FILTERS = [
 // group id the buttons carry, so a click can re-render just
 // that group's cards from the unfiltered list.
 const evidenceGroups = new Map();
+
+// The stance filter each group of sources is showing right now,
+// keyed by the same group id, so loading more sources can
+// rebuild the buttons and cards without dropping the reader
+// back to All. A fresh check clears it, so a new check always
+// starts on All.
+const filterByGroup = new Map();
+
+// Which batch rows are open right now, by their position in
+// the batch, so loading more sources for one claim does not
+// snap the rows back to only the first one open. A fresh batch
+// starts with just the first row open.
+const openBatchItems = new Set();
 
 // The paging state behind each "Show more sources" button,
 // keyed by the same group id, so the button can ask for the
@@ -518,17 +539,22 @@ function evidenceGroup(classified, groupId) {
   if (classified.length === 0) return "";
   evidenceGroups.set(groupId, classified);
   const present = stancesPresent(classified);
-  const buttons = SOURCE_FILTERS.map(({ stance, label }) => {
-    const count = filterSourcesByStance(classified, stance).length;
-    const disabled = stance !== "all" && !present.includes(stance);
-    return `<button type="button" data-filter-group="${groupId}" data-stance="${stance}" aria-pressed="${stance === "all"}" ${disabled ? "disabled" : ""}>${label} (${count})</button>`;
+  // Keep the filter the reader already picked for this group,
+  // if it still has sources in it. A group with no saved filter
+  // starts on All, as before.
+  let stance = filterByGroup.get(groupId) || "all";
+  if (stance !== "all" && !present.includes(stance)) stance = "all";
+  const buttons = SOURCE_FILTERS.map(({ stance: filterStance, label }) => {
+    const count = filterSourcesByStance(classified, filterStance).length;
+    const disabled = filterStance !== "all" && !present.includes(filterStance);
+    return `<button type="button" data-filter-group="${groupId}" data-stance="${filterStance}" aria-pressed="${filterStance === stance}" ${disabled ? "disabled" : ""}>${label} (${count})</button>`;
   }).join("");
   return `
     <div class="source-filters" role="group" aria-label="Show only some sources">
       ${buttons}
     </div>
     <div class="evidence-list" data-evidence-group="${groupId}">
-      ${evidenceCards(classified)}
+      ${evidenceCards(classified, stance)}
     </div>`;
 }
 
@@ -549,7 +575,27 @@ resultsEl.addEventListener("click", (event) => {
     .forEach((other) => {
       other.setAttribute("aria-pressed", String(other === button));
     });
+  filterByGroup.set(groupId, button.dataset.stance);
   list.innerHTML = evidenceCards(classified, button.dataset.stance);
+});
+
+// One listener for every batch row heading on the page. The
+// page remembers which rows are open, so loading more sources
+// for one claim does not snap the rows back to the first one
+// open. The click runs before the browser flips the row, so
+// the new state is the opposite of the one the row has now.
+resultsEl.addEventListener("click", (event) => {
+  const summary = event.target.closest("summary");
+  if (!summary) return;
+  const details = summary.closest("details.batch-item");
+  if (!details) return;
+  const index = parseInt(details.dataset.batchIndex, 10);
+  if (Number.isNaN(index)) return;
+  if (details.open) {
+    openBatchItems.delete(index);
+  } else {
+    openBatchItems.add(index);
+  }
 });
 
 // One listener for every "Show more sources" button on the page,
@@ -682,7 +728,7 @@ function renderBatch(results) {
     .map((result, i) => {
       const thinNote = thinEvidenceNote(result.classified);
       return `
-      <details class="batch-item" ${i === 0 ? "open" : ""}>
+      <details class="batch-item" data-batch-index="${i}" ${openBatchItems.has(i) ? "open" : ""}>
         <summary>
           <span class="batch-claim">“${escapeHtml(result.claim)}”</span>
           <span class="batch-verdict">${escapeHtml(result.verdict.label)}</span>
