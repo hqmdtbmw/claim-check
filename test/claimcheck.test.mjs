@@ -27,6 +27,7 @@ import {
   splitClaims,
   stancesPresent,
   summarizeVerdict,
+  thinEvidenceNote,
   updateHistoryAges,
   updatedLine,
   verdictCopyLines,
@@ -709,6 +710,32 @@ describe("verdictCopyLines", () => {
     );
     assert.ok(!lines.some((line) => line.includes("Last updated")));
   });
+
+  it("carries the thin-evidence note after the verdict detail", () => {
+    const lines = verdictCopyLines(
+      "Apollo 11 landed the first humans on the Moon",
+      { label: "The evidence lines up", detail: "The sources line up." },
+      classified
+    );
+    assert.ok(lines.includes("I only found one source, so this verdict leans on a single article."));
+    assert.ok(
+      lines.indexOf("I only found one source, so this verdict leans on a single article.") >
+        lines.indexOf("The sources line up.")
+    );
+  });
+
+  it("leaves the note out when the evidence is solid", () => {
+    const lines = verdictCopyLines(
+      "Apollo 11 landed the first humans on the Moon",
+      { label: "The evidence lines up", detail: "The sources line up." },
+      [
+        classified[0],
+        { ...classified[0], title: "Moon landing" },
+        { ...classified[0], title: "Apollo program", stance: "questions" },
+      ]
+    );
+    assert.ok(!lines.some((line) => line.includes("only found one source")));
+  });
 });
 
 describe("isDisambiguationPage", () => {
@@ -777,6 +804,74 @@ describe("summarizeVerdict", () => {
   it("says no clear answer when everything is only related", () => {
     const verdict = summarizeVerdict([{ stance: "related" }]);
     assert.equal(verdict.label, "Related, but no clear answer");
+  });
+});
+
+describe("thinEvidenceNote", () => {
+  const source = (overrides = {}) => ({
+    title: "Apollo 11",
+    url: "https://en.wikipedia.org/wiki/Apollo_11",
+    stance: "supports",
+    matchedKeywords: ["apollo", "moon"],
+    titleKeywords: ["apollo"],
+    signals: [],
+    snippet: "Apollo 11 landed humans on the Moon in 1969.",
+    extract: "Apollo 11 landed humans on the Moon in 1969.",
+    ...overrides,
+  });
+
+  it("says nothing when the evidence is solid", () => {
+    assert.equal(
+      thinEvidenceNote([
+        source(),
+        source({ title: "Moon landing", stance: "supports" }),
+        source({ title: "Apollo program", stance: "questions" }),
+      ]),
+      ""
+    );
+  });
+
+  it("flags a verdict that leans on one source", () => {
+    assert.match(thinEvidenceNote([source()]), /only found one source/);
+  });
+
+  it("flags sources with no quote to read", () => {
+    const note = thinEvidenceNote([
+      source({ snippet: "", extract: "" }),
+      source({ title: "Moon landing", snippet: "   ", extract: "" }),
+    ]);
+    assert.match(note, /quote I could read/);
+  });
+
+  it("flags a set that is all background", () => {
+    const note = thinEvidenceNote([
+      source({ stance: "related" }),
+      source({ title: "Moon landing", stance: "related" }),
+    ]);
+    assert.match(note, /background only/);
+  });
+
+  it("says nothing when there are no sources at all", () => {
+    assert.equal(thinEvidenceNote([]), "");
+    assert.equal(thinEvidenceNote(null), "");
+  });
+
+  it("names every thin thing that is true at once", () => {
+    const note = thinEvidenceNote([
+      source({ stance: "related", snippet: "", extract: "" }),
+    ]);
+    assert.match(note, /only found one source/);
+    assert.match(note, /quote I could read/);
+    assert.match(note, /background only/);
+  });
+
+  it("does not flag one thin thing when only another is true", () => {
+    const note = thinEvidenceNote([
+      source({ stance: "related" }),
+      source({ title: "Moon landing", stance: "related" }),
+    ]);
+    assert.doesNotMatch(note, /only found one source/);
+    assert.doesNotMatch(note, /quote I could read/);
   });
 });
 

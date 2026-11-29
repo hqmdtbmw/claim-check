@@ -28,6 +28,7 @@ import {
   shortenExtract,
   stancesPresent,
   summarizeVerdict,
+  thinEvidenceNote,
   updatedLine,
   verdictCopyLines,
   verdictTone,
@@ -493,6 +494,7 @@ function wireCopyButton(button, lines, idleLabel) {
 function renderVerdict(claim, verdict, classified) {
   const supports = classified.filter((r) => r.stance === "supports").length;
   const questions = classified.filter((r) => r.stance === "questions").length;
+  const thinNote = thinEvidenceNote(classified);
   evidenceGroups.clear();
 
   resultsEl.innerHTML = `
@@ -500,6 +502,7 @@ function renderVerdict(claim, verdict, classified) {
       <p class="verdict-claim">“${escapeHtml(claim)}”</p>
       <h2>${escapeHtml(verdict.label)}</h2>
       <p>${escapeHtml(verdict.detail)}</p>
+      ${thinNote ? `<p class="thin-evidence">${escapeHtml(thinNote)}</p>` : ""}
       <p class="counts">${supports} source${supports === 1 ? "" : "s"} line up · ${questions} push back · ${classified.length} checked</p>
     </section>
     ${evidenceGroup(classified, "single")}
@@ -530,6 +533,7 @@ function renderBatch(results) {
 
   const items = results
     .map((result, i) => {
+      const thinNote = thinEvidenceNote(result.classified);
       return `
       <details class="batch-item" ${i === 0 ? "open" : ""}>
         <summary>
@@ -537,6 +541,7 @@ function renderBatch(results) {
           <span class="batch-verdict">${escapeHtml(result.verdict.label)}</span>
         </summary>
         <p>${escapeHtml(result.verdict.detail)}</p>
+        ${thinNote ? `<p class="thin-evidence">${escapeHtml(thinNote)}</p>` : ""}
         ${evidenceGroup(result.classified, `batch-${i}`)}
       </details>`;
     })

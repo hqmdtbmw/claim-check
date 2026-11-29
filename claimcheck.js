@@ -328,6 +328,40 @@ export function summarizeVerdict(results) {
   };
 }
 
+// Say plainly when the evidence is thin, so a verdict that rests
+// on one short stub does not read the same as one backed by five
+// solid articles. A solid set of sources gives back "", and the
+// page just shows the verdict on its own. The note names what is
+// actually true about the sources: how many turned up, whether
+// any of them had a quote to read, and whether any of them
+// actually speaks to the claim. It never invents a number or a
+// score, it just says what is there. More than one thin thing can
+// be true at once, so the sentences are joined together.
+export function thinEvidenceNote(classified) {
+  const list = (classified || []).filter(Boolean);
+  if (list.length === 0) return "";
+  const notes = [];
+  if (list.length === 1) {
+    notes.push(
+      "I only found one source, so this verdict leans on a single article."
+    );
+  }
+  const hasQuote = list.some((item) =>
+    (item.snippet || item.extract || "").trim()
+  );
+  if (!hasQuote) {
+    notes.push(
+      "None of the sources had a quote I could read, so I could only go on their titles."
+    );
+  }
+  if (list.every((item) => item.stance === "related")) {
+    notes.push(
+      "Every source is background only, so nothing here actually speaks to the claim."
+    );
+  }
+  return notes.join(" ");
+}
+
 // Sum up a batch of checks in one plain line, like
 // "3 checked: 1 looks right, 1 has doubts, 1 found nothing".
 // It counts by verdict label and only mentions a category when
@@ -365,12 +399,16 @@ export function batchSummary(results) {
   return parts.length ? `${checked}: ${parts.join(", ")}` : checked;
 }
 
-// The plain-text version of one check, for the copy button.
+// The plain-text version of one check, for the copy button. The
+// thin-evidence note goes in after the verdict detail, so a copied
+// verdict carries the same caveat the page showed.
 export function verdictCopyLines(claim, verdict, classified) {
+  const note = thinEvidenceNote(classified);
   return [
     `Claim: ${claim}`,
     `Verdict: ${verdict.label}`,
     verdict.detail,
+    ...(note ? [note] : []),
     "",
     "Sources:",
     ...(classified || []).flatMap((item) => {

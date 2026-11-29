@@ -226,6 +226,13 @@ button[type="submit"]:disabled { opacity: 0.6; cursor: wait; }
 .verdict p { margin: 0 0 8px; }
 .verdict .counts { font-size: 0.9rem; color: #555; margin-bottom: 0; }
 
+.thin-evidence {
+  font-size: 0.95rem;
+  color: #555;
+  border-left: 3px solid #f5c518;
+  padding-left: 10px;
+}
+
 .evidence {
   border: 1px solid #ddd;
   border-radius: 6px;
