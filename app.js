@@ -21,8 +21,11 @@ import {
   historyExportLines,
   isDisambiguationPage,
   isRunShortcut,
+  loadLanguage,
   mergeSources,
   nextSearchOffset,
+  normalizeLanguage,
+  saveLanguage,
   updateHistoryAges,
   loadHistory,
   pageUpdatedAt,
@@ -36,10 +39,17 @@ import {
   updatedLine,
   verdictCopyLines,
   verdictTone,
+  wikipediaApiBase,
 } from "./claimcheck.js";
 
-const API =
-  "https://en.wikipedia.org/w/api.php?format=json&origin=*";
+// Which Wikipedia to check against. English unless the reader
+// picked another one, and the pick is remembered in the browser,
+// so a check tomorrow starts in the same language.
+let language = loadLanguage(window.localStorage);
+
+function apiBase() {
+  return wikipediaApiBase(language);
+}
 
 const form = document.getElementById("claim-form");
 const input = document.getElementById("claim-input");
@@ -53,6 +63,7 @@ const downloadHistoryButton = document.getElementById("download-history");
 const modeSingleButton = document.getElementById("mode-single");
 const modeBatchButton = document.getElementById("mode-batch");
 const claimLabel = document.getElementById("claim-label");
+const languageSelect = document.getElementById("language-select");
 
 // One claim or several: the toggle only changes what the box
 // invites you to paste. A paste with more than one line runs as
@@ -73,6 +84,18 @@ function setMode(batch) {
 
 modeSingleButton.addEventListener("click", () => setMode(false));
 modeBatchButton.addEventListener("click", () => setMode(true));
+
+// The language picker. It only changes where the next check
+// looks: the search and the extracts both go to the picked
+// Wikipedia, and the pick is saved so it sticks around. A check
+// already on the page is left alone, the next one uses the new
+// language.
+languageSelect.value = language;
+languageSelect.addEventListener("change", () => {
+  language = normalizeLanguage(languageSelect.value);
+  languageSelect.value = language;
+  saveLanguage(window.localStorage, language);
+});
 
 document.querySelectorAll("[data-example]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -400,7 +423,7 @@ async function checkBatch(claims) {
 async function searchWikipedia(query, offset = 0) {
   const from = Math.max(0, Number(offset) || 0);
   const url =
-    `${API}&action=query&list=search` +
+    `${apiBase()}&action=query&list=search` +
     `&srsearch=${encodeURIComponent(query)}&srlimit=${SEARCH_PAGE_SIZE}` +
     (from > 0 ? `&sroffset=${from}` : "");
   const response = await fetch(url, {
@@ -420,7 +443,7 @@ async function fetchExtracts(titles) {
   // revisions rides along on the same call, so the last edit time
   // costs no extra request. rvlimit=1 keeps just the latest one.
   const url =
-    `${API}&action=query&prop=extracts|info|revisions&exintro&explaintext&inprop=url&rvprop=timestamp&rvlimit=1` +
+    `${apiBase()}&action=query&prop=extracts|info|revisions&exintro&explaintext&inprop=url&rvprop=timestamp&rvlimit=1` +
     `&titles=${encodeURIComponent(titles.join("|"))}`;
   const response = await fetch(url, {
     headers: { Accept: "application/json" },

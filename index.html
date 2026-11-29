@@ -19,6 +19,19 @@
         <button type="button" id="mode-single" aria-pressed="true">One claim</button>
         <button type="button" id="mode-batch" aria-pressed="false">Several claims</button>
       </div>
+      <div class="language-picker">
+        <label for="language-select">Check Wikipedia in</label>
+        <select id="language-select">
+          <option value="en">English</option>
+          <option value="fr">French</option>
+          <option value="es">Spanish</option>
+          <option value="de">German</option>
+          <option value="pt">Portuguese</option>
+          <option value="ar">Arabic</option>
+          <option value="it">Italian</option>
+          <option value="nl">Dutch</option>
+        </select>
+      </div>
       <label id="claim-label" for="claim-input">The claim</label>
       <textarea id="claim-input" rows="3" placeholder="e.g. The moon landings were faked" required></textarea>
       <button id="check-button" type="submit">Check the claim</button>
@@ -46,7 +59,7 @@
       <h2>How it works</h2>
       <ol>
         <li><strong>You paste a claim.</strong> Anything you saw online, in a group chat, on the news. Got a few? Switch to “Several claims” and paste one per line, it checks them all in one go.</li>
-        <li><strong>Claim Check pulls the key words out of it</strong> and searches Wikipedia for the articles that cover the topic.</li>
+        <li><strong>It pulls the important words out</strong> and searches Wikipedia for the articles that cover the topic. Use the language picker above the box to check another Wikipedia, like French or Spanish, and your pick is remembered for next time.</li>
         <li><strong>Each article is read and sorted:</strong> does it line up with the claim, push back on it, or just give background? Phrases like “myth”, “debunked” and “no evidence” count as pushback. Under every article there is a short line saying why it landed where it did, in plain words, and a line or two in the article's own words underneath it, plus the date the article was last updated, so you can tell fresh evidence from a page nobody has touched in years.</li>
         <li><strong>You get a verdict and the sources.</strong> The verdict is a guide, the linked articles are the real answer. Read them before you share the claim.</li>
       </ol>

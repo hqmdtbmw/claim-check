@@ -132,6 +132,76 @@ export function searchQueryFallbacks(claim) {
 // total, so the next page starts five further along.
 export const SEARCH_PAGE_SIZE = 5;
 
+// The Wikipedias you can check a claim against. English is the
+// default, and the rest are the big ones with enough articles to
+// be worth checking against: French, Spanish, German, Portuguese,
+// Arabic, Italian and Dutch. The code is the subdomain Wikipedia
+// uses, so fr means fr.wikipedia.org.
+export const SUPPORTED_LANGUAGES = [
+  { code: "en", name: "English" },
+  { code: "fr", name: "French" },
+  { code: "es", name: "Spanish" },
+  { code: "de", name: "German" },
+  { code: "pt", name: "Portuguese" },
+  { code: "ar", name: "Arabic" },
+  { code: "it", name: "Italian" },
+  { code: "nl", name: "Dutch" },
+];
+
+export const DEFAULT_LANGUAGE = "en";
+
+// Is this code one of the Wikipedias on the list? Anything else
+// is not, including an empty value or a code with the wrong case,
+// so "FR" does not count.
+export function isSupportedLanguage(code) {
+  return (
+    typeof code === "string" &&
+    SUPPORTED_LANGUAGES.some((lang) => lang.code === code)
+  );
+}
+
+// The code to use for a stored or picked value. Anything that is
+// not one of the supported codes falls back to English, so a bad
+// value saved in the browser never breaks a check.
+export function normalizeLanguage(code) {
+  return isSupportedLanguage(code) ? code : DEFAULT_LANGUAGE;
+}
+
+// The Wikipedia API address for a language. The code becomes the
+// subdomain, so fr gives fr.wikipedia.org and en gives the
+// English one the app used from the start.
+export function wikipediaApiBase(code) {
+  const lang = normalizeLanguage(code);
+  return `https://${lang}.wikipedia.org/w/api.php?format=json&origin=*`;
+}
+
+// The language pick lives in the browser only, next to the recent
+// checks. These helpers are pure, so the tests can use them
+// without a real localStorage.
+
+export const LANGUAGE_KEY = "claim-check-language";
+
+// Read the saved pick out of a storage shaped like localStorage.
+// A missing key, bad JSON or a code that is not on the list just
+// means English, the default.
+export function loadLanguage(storage) {
+  try {
+    return normalizeLanguage(storage.getItem(LANGUAGE_KEY));
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
+}
+
+// Write the pick back. If the browser blocks storage, this does
+// nothing instead of breaking the page.
+export function saveLanguage(storage, code) {
+  try {
+    storage.setItem(LANGUAGE_KEY, normalizeLanguage(code));
+  } catch {
+    // storage unavailable, the page still works in English
+  }
+}
+
 // Work out where the next page of search results starts. The
 // first page starts at 0, the next at 5, then 10, and so on.
 // A bad offset or page size just falls back to the start and
