@@ -8,7 +8,7 @@ import {
   batchSummary,
   checkedAgo,
   claimsToCheck,
-  classifyEvidence,
+  classifyEvidenceForClaim,
   decodeClaimFromHash,
   decodeClaimsFromHash,
   encodeClaimInHash,
@@ -266,7 +266,14 @@ async function fetchAndClassify(claim) {
     // just leaves the date out.
     snippet: shortenExtract(page.extract),
     updatedAt: pageUpdatedAt(page),
-    ...classifyEvidence(page.extract, keywords, page.title),
+    // classifyEvidenceForClaim works out from the claim itself
+    // whether it says "not", and flips the reading when it does,
+    // so a debunking article supports "The moon landings were not
+    // faked" instead of counting against it. Single checks and
+    // batch checks both come through here, and the copied verdict
+    // reads the same flipped reasons, because they travel with
+    // each classified source.
+    ...classifyEvidenceForClaim(page.extract, keywords, page.title, claim),
   }));
 
   return { verdict: summarizeVerdict(classified), classified };

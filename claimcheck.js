@@ -10,6 +10,7 @@ export const STOPWORDS = new Set([
   "he", "she", "we", "they", "them", "his", "her", "their", "our",
   "your", "my", "as", "if", "so", "do", "does", "did", "can", "could",
   "will", "would", "should", "has", "have", "had", "not", "no", "yes",
+  "never", "cannot",
   "than", "then", "there", "here", "when", "where", "which", "who",
   "whom", "what", "how", "why", "all", "any", "some", "more", "most",
   "only", "very", "just", "also", "into", "over", "under", "about",
@@ -42,14 +43,55 @@ export const NEGATION_SIGNALS = [
 
 // Pull the words that carry the meaning out of a claim.
 // "The moon landings were faked" -> ["moon", "landings", "faked"]
+// A contraction like "wasn't" is cut back to "was" first, so the
+// leftover "wasn" never becomes a keyword on its own.
 export function extractKeywords(claim) {
   if (!claim || typeof claim !== "string") return [];
   const words = claim
     .toLowerCase()
+    .replace(/n['’]t\b/g, "")
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
     .filter((w) => w.length > 2 && !STOPWORDS.has(w));
   return [...new Set(words)].slice(0, 6);
+}
+
+// Does the claim say the opposite of the plain form, like "The
+// moon landings were not faked" instead of "The moon landings
+// were faked"? The words that flip a claim are "not", "never",
+// "no", "none", "nothing" and "nobody", the "n't" contractions
+// (isn't, wasn't, didn't, don't, can't and the rest), "cannot",
+// and "no evidence that" style phrasing, which "no" already
+// covers. A word that only contains one of these, like "notable",
+// does not count: the match has to land on a whole word. A
+// claim with no negation in it gives back false, and so does
+// empty or missing input.
+const NEGATED_CONTRACTIONS = new Set([
+  "isnt", "wasnt", "didnt", "dont", "cant", "wont", "couldnt",
+  "shouldnt", "wouldnt", "havent", "hasnt", "hadnt", "doesnt",
+  "arent", "werent", "mustnt", "neednt",
+]);
+
+export function isNegatedClaim(claim) {
+  if (!claim || typeof claim !== "string") return false;
+  const text = claim.toLowerCase().replace(/[’‘]/g, "'");
+  if (/\b(not|never|no|none|nothing|nobody|cannot)\b/.test(text)) {
+    return true;
+  }
+  if (/\b\w+n['’]t\b/.test(text)) return true;
+  const bare = text.replace(/[^a-z0-9\s]/g, " ").split(/\s+/);
+  return bare.some((word) => NEGATED_CONTRACTIONS.has(word));
+}
+
+// Flip a stance for a negated claim: a source that pushed back
+// on the plain form now lines up with what the person said, and
+// a source that lined up with the plain form now counts against
+// it. Background stays background, it never spoke to the claim
+// either way.
+export function flipStance(stance) {
+  if (stance === "supports") return "questions";
+  if (stance === "questions") return "supports";
+  return stance;
 }
 
 // Build the query sent to Wikipedia. Falls back to the raw claim
@@ -105,7 +147,14 @@ const DEPICTION_WORDS = [
 // keywords in the text AND shares one of them with its title. Without
 // that, a keyword match is usually a coincidence. A film about faking
 // the Moon landing is not evidence the landings were faked.
-export function classifyEvidence(extract, keywords, title = "") {
+//
+// The optional negated flag flips the reading for a claim that says
+// "not", like "The moon landings were not faked": pushback on the
+// plain form then supports the claim, and support for the plain form
+// then counts against it. The result carries negated: true so the
+// reason line can say the flip in plain words. Without the flag,
+// nothing changes.
+export function classifyEvidence(extract, keywords, title = "", negated = false) {
   const text = (extract || "").toLowerCase();
   const titleText = (title || "").toLowerCase();
   const matchedKeywords = (keywords || []).filter((k) =>
@@ -117,13 +166,25 @@ export function classifyEvidence(extract, keywords, title = "") {
   const signals = NEGATION_SIGNALS.filter((s) => text.includes(s));
   const isDepiction = DEPICTION_WORDS.some((w) => titleText.includes(w));
 
+  let stance;
   if (signals.length > 0) {
-    return { stance: "questions", matchedKeywords, titleKeywords, signals };
+    stance = "questions";
+  } else if (matchedKeywords.length >= 2 && titleKeywords.length >= 1 && !isDepiction) {
+    stance = "supports";
+  } else {
+    stance = "related";
   }
-  if (matchedKeywords.length >= 2 && titleKeywords.length >= 1 && !isDepiction) {
-    return { stance: "supports", matchedKeywords, titleKeywords, signals };
-  }
-  return { stance: "related", matchedKeywords, titleKeywords, signals };
+  if (negated) stance = flipStance(stance);
+  return { stance, matchedKeywords, titleKeywords, signals, negated: Boolean(negated) };
+}
+
+// The same sorting, with the negation worked out from the claim
+// itself, so the caller only has to hand over the claim text.
+// This is what app.js uses: a debunking article supports "The
+// moon landings were not faked" and pushes back on "The moon
+// landings were faked", from the same extract.
+export function classifyEvidenceForClaim(extract, keywords, title = "", claim = "") {
+  return classifyEvidence(extract, keywords, title, isNegatedClaim(claim));
 }
 
 // Say, in plain words, why an article landed where it did. The
@@ -142,6 +203,36 @@ export function explainStance(result) {
     return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
   };
   const quoted = (words) => joinWords(words.map((w) => `"${w}"`));
+
+  // A negated claim flips the reading, and the reason has to say
+  // so, or the reader sees a debunking article counted as
+  // supporting and thinks the sorting is broken. Pushback on the
+  // plain form lines up with a claim that says "not", and support
+  // for the plain form counts against it. Background stays
+  // background, so it falls through to the plain wording below.
+  if (item.negated) {
+    if (item.stance === "supports") {
+      if (matched.length > 0 && signals.length > 0) {
+        return `This counts as supporting because it pushes back on the idea behind the claim, mentioning ${joinWords(matched)}, and it uses ${quoted(signals)}. Your claim says the opposite, so that pushback lines up with what you said.`;
+      }
+      if (signals.length > 0) {
+        return `This counts as supporting because it pushes back on the idea behind the claim, using ${quoted(signals)}. Your claim says the opposite, so that pushback lines up with what you said.`;
+      }
+      if (matched.length > 0) {
+        return `This counts as supporting because it mentions ${joinWords(matched)}. Your claim says the opposite, so that pushback lines up with what you said.`;
+      }
+      return "This counts as supporting because it pushes back on the idea behind the claim. Your claim says the opposite, so that pushback lines up with what you said.";
+    }
+    if (item.stance === "questions") {
+      if (titleMatches.length > 0 && matched.length > 0) {
+        return `This counts as pushback because it lines up with the idea your claim argues against, mentioning ${joinWords(matched)}, and its title covers ${joinWords(titleMatches)}. Your claim says the opposite, so that support counts against what you said.`;
+      }
+      if (matched.length > 0) {
+        return `This counts as pushback because it lines up with the idea your claim argues against, mentioning ${joinWords(matched)}. Your claim says the opposite, so that support counts against what you said.`;
+      }
+      return "This counts as pushback because it lines up with the idea your claim argues against. Your claim says the opposite, so that support counts against what you said.";
+    }
+  }
 
   if (item.stance === "questions") {
     if (matched.length > 0) {
