@@ -16,15 +16,19 @@ import {
   explainStance,
   extractKeywords,
   filterSourcesByStance,
+  hasMoreSearchResults,
   historyExportFilename,
   historyExportLines,
   isDisambiguationPage,
   isRunShortcut,
+  mergeSources,
+  nextSearchOffset,
   updateHistoryAges,
   loadHistory,
   pageUpdatedAt,
   saveHistory,
   searchQueryFallbacks,
+  SEARCH_PAGE_SIZE,
   shortenExtract,
   stancesPresent,
   summarizeVerdict,
@@ -232,51 +236,77 @@ function setLoading(loading) {
       : "Check the claim";
 }
 
+// Turn fetched pages into classified sources: drop the
+// disambiguation pages, then sort each one against the claim.
+// The full extract decides the sorting, the short quote is what
+// the reader sees. A missing quote just leaves the reason line
+// on its own, never an error. The last revision time says how
+// fresh the article is, and a missing one just leaves the date
+// out. classifyEvidenceForClaim works out from the claim itself
+// whether it says "not", and flips the reading when it does,
+// so a debunking article supports "The moon landings were not
+// faked" instead of counting against it. Single checks and batch
+// checks both come through here, and the copied verdict reads
+// the same flipped reasons, because they travel with each
+// classified source. The first page and the "show more" pages
+// use this same sorting, so a later page can never be judged
+// by different rules.
+function classifyPages(pages, keywords, claim) {
+  return pages
+    .filter((page) => !isDisambiguationPage(page.title, page.extract))
+    .map((page) => ({
+      title: page.title,
+      url: page.fullurl,
+      extract: page.extract,
+      snippet: shortenExtract(page.extract),
+      updatedAt: pageUpdatedAt(page),
+      ...classifyEvidenceForClaim(page.extract, keywords, page.title, claim),
+    }));
+}
+
 // Search Wikipedia for one claim and sort what comes back.
 // Throws when Wikipedia cannot be reached, so the caller
-// decides what to show.
+// decides what to show. The paging that comes back remembers
+// which query found anything, so the "show more" button can ask
+// for the next page of the same search instead of starting over.
 async function fetchAndClassify(claim) {
   const keywords = extractKeywords(claim);
   let searchResults = [];
+  let usedQuery = "";
+  let totalHits = null;
   // Try the full query first, then shorter ones, stopping at the
   // first that finds anything. A narrow query often misses, and a
   // shorter one finds the article.
   for (const query of searchQueryFallbacks(claim)) {
-    searchResults = await searchWikipedia(query);
-    if (searchResults.length > 0) break;
+    const page = await searchWikipedia(query);
+    searchResults = page.results;
+    totalHits = page.totalHits;
+    if (searchResults.length > 0) {
+      usedQuery = query;
+      break;
+    }
   }
 
   if (searchResults.length === 0) {
-    return { verdict: summarizeVerdict([]), classified: [] };
+    return { verdict: summarizeVerdict([]), classified: [], paging: null };
   }
 
   const titles = searchResults.map((r) => r.title);
-  const pages = (await fetchExtracts(titles)).filter(
-    (page) => !isDisambiguationPage(page.title, page.extract)
-  );
+  const pages = await fetchExtracts(titles);
+  const classified = classifyPages(pages, keywords, claim);
 
-  const classified = pages.map((page) => ({
-    title: page.title,
-    url: page.fullurl,
-    extract: page.extract,
-    // The full extract decides the sorting, the short quote is
-    // what the reader sees. A missing quote just leaves the
-    // reason line on its own, never an error. The last revision
-    // time says how fresh the article is, and a missing one
-    // just leaves the date out.
-    snippet: shortenExtract(page.extract),
-    updatedAt: pageUpdatedAt(page),
-    // classifyEvidenceForClaim works out from the claim itself
-    // whether it says "not", and flips the reading when it does,
-    // so a debunking article supports "The moon landings were not
-    // faked" instead of counting against it. Single checks and
-    // batch checks both come through here, and the copied verdict
-    // reads the same flipped reasons, because they travel with
-    // each classified source.
-    ...classifyEvidenceForClaim(page.extract, keywords, page.title, claim),
-  }));
-
-  return { verdict: summarizeVerdict(classified), classified };
+  return {
+    verdict: summarizeVerdict(classified),
+    classified,
+    paging: {
+      query: usedQuery,
+      offset: 0,
+      pageSize: SEARCH_PAGE_SIZE,
+      totalHits,
+      claim,
+      keywords,
+    },
+  };
 }
 
 async function checkClaim(claim) {
@@ -289,9 +319,9 @@ async function checkClaim(claim) {
   history.replaceState(null, "", encodeClaimInHash(claim));
 
   try {
-    const { verdict, classified } = await fetchAndClassify(claim);
+    const { verdict, classified, paging } = await fetchAndClassify(claim);
     setStatus("");
-    renderVerdict(claim, verdict, classified);
+    renderVerdict(claim, verdict, classified, paging);
     recordHistory(claim, verdict.label);
   } catch (error) {
     setStatus(
@@ -325,8 +355,8 @@ async function checkBatch(claims) {
     for (let i = 0; i < claims.length; i += 1) {
       setStatus(`Checking claim ${i + 1} of ${claims.length}…`);
       try {
-        const { verdict, classified } = await fetchAndClassify(claims[i]);
-        results.push({ claim: claims[i], verdict, classified });
+        const { verdict, classified, paging } = await fetchAndClassify(claims[i]);
+        results.push({ claim: claims[i], verdict, classified, paging });
       } catch (error) {
         console.error(error);
         results.push({
@@ -337,6 +367,7 @@ async function checkBatch(claims) {
               "Wikipedia did not answer for this claim. Check your connection and try it on its own.",
           },
           classified: [],
+          paging: null,
         });
       }
     }
@@ -352,16 +383,30 @@ async function checkBatch(claims) {
   }
 }
 
-async function searchWikipedia(query) {
+// Search Wikipedia for a query, one page at a time. The first
+// page starts at offset 0, the next page starts where the last
+// one ended, so the "show more" button can ask for the next five
+// without seeing the same articles again. The total match count
+// comes back with the page, so the button knows when there is
+// nothing left to ask for. A missing total gives back null, and
+// the button stays hidden rather than fetching blind.
+async function searchWikipedia(query, offset = 0) {
+  const from = Math.max(0, Number(offset) || 0);
   const url =
     `${API}&action=query&list=search` +
-    `&srsearch=${encodeURIComponent(query)}&srlimit=5`;
+    `&srsearch=${encodeURIComponent(query)}&srlimit=${SEARCH_PAGE_SIZE}` +
+    (from > 0 ? `&sroffset=${from}` : "");
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
   });
   if (!response.ok) throw new Error(`Wikipedia search failed (${response.status})`);
   const data = await response.json();
-  return (data.query && data.query.search) || [];
+  const searchinfo = (data.query && data.query.searchinfo) || {};
+  const total = Number(searchinfo.totalhits);
+  return {
+    results: (data.query && data.query.search) || [],
+    totalHits: Number.isFinite(total) ? total : null,
+  };
 }
 
 async function fetchExtracts(titles) {
@@ -445,6 +490,30 @@ const SOURCE_FILTERS = [
 // that group's cards from the unfiltered list.
 const evidenceGroups = new Map();
 
+// The paging state behind each "Show more sources" button,
+// keyed by the same group id, so the button can ask for the
+// next page of the same search. A batch keeps one per claim.
+const pagingByGroup = new Map();
+
+// The batch results on the page right now, so loading more
+// sources for one claim can refresh that claim's verdict and
+// the batch summary from the longer list.
+let currentBatchResults = [];
+
+// The button under a set of sources that fetches the next page
+// of Wikipedia results for the same claim. It only shows when
+// Wikipedia says there are more matches to ask for, and it goes
+// away once the last page is in.
+function moreSourcesButton(groupId, paging) {
+  if (
+    !paging ||
+    !hasMoreSearchResults(paging.offset, paging.pageSize, paging.totalHits)
+  ) {
+    return "";
+  }
+  return `<p class="more-sources"><button type="button" data-more-sources="${groupId}">Show more sources</button></p>`;
+}
+
 function evidenceGroup(classified, groupId) {
   if (classified.length === 0) return "";
   evidenceGroups.set(groupId, classified);
@@ -483,6 +552,58 @@ resultsEl.addEventListener("click", (event) => {
   list.innerHTML = evidenceCards(classified, button.dataset.stance);
 });
 
+// One listener for every "Show more sources" button on the page,
+// old and new. The button asks Wikipedia for the next page of
+// results for the same claim, sorts them the same way as the
+// first page, and adds the new ones to the list, so the reader
+// can keep going when the first few are thin. The verdict, the
+// counts and the copy text are worked out again from the longer
+// list, and the button goes away once there is nothing left to
+// fetch. A failed page leaves the list as it was, the button
+// just stops spinning so the reader can try again.
+resultsEl.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-more-sources]");
+  if (!button || button.disabled) return;
+  const groupId = button.dataset.moreSources;
+  const paging = pagingByGroup.get(groupId);
+  const classified = evidenceGroups.get(groupId);
+  if (!paging || !classified) return;
+  button.disabled = true;
+  button.textContent = "Loading more sources…";
+  try {
+    const offset = nextSearchOffset(paging.offset, paging.pageSize);
+    const page = await searchWikipedia(paging.query, offset);
+    const shown = new Set(
+      classified.map((item) => (item.title || "").trim().toLowerCase())
+    );
+    const freshTitles = page.results
+      .map((result) => result.title)
+      .filter((title) => title && !shown.has(title.trim().toLowerCase()));
+    let fresh = [];
+    if (freshTitles.length > 0) {
+      const pages = await fetchExtracts(freshTitles);
+      fresh = classifyPages(pages, paging.keywords, paging.claim);
+    }
+    const merged = mergeSources(classified, fresh);
+    paging.offset = offset;
+    paging.totalHits = page.totalHits;
+    if (groupId === "single") {
+      renderVerdict(paging.claim, summarizeVerdict(merged), merged, paging);
+    } else {
+      const index = parseInt(groupId.slice("batch-".length), 10);
+      const result = currentBatchResults[index];
+      if (!result) return;
+      result.classified = merged;
+      result.verdict = summarizeVerdict(merged);
+      renderBatch(currentBatchResults);
+    }
+  } catch (error) {
+    console.error(error);
+    button.disabled = false;
+    button.textContent = "Show more sources";
+  }
+});
+
 function wireCopyButton(button, lines, idleLabel) {
   if (!button) return;
   button.addEventListener("click", async () => {
@@ -498,21 +619,35 @@ function wireCopyButton(button, lines, idleLabel) {
   });
 }
 
-function renderVerdict(claim, verdict, classified) {
+// The verdict box for one claim: the claim, the verdict, the
+// thin-evidence note when the sources are thin, and the counts.
+// It is kept apart from the rest of the render so the page can
+// refresh it from a longer source list without rebuilding
+// anything else by hand.
+function verdictSection(claim, verdict, classified) {
   const supports = classified.filter((r) => r.stance === "supports").length;
   const questions = classified.filter((r) => r.stance === "questions").length;
   const thinNote = thinEvidenceNote(classified);
-  evidenceGroups.clear();
-
-  resultsEl.innerHTML = `
+  return `
     <section class="verdict" aria-live="polite">
       <p class="verdict-claim">“${escapeHtml(claim)}”</p>
       <h2>${escapeHtml(verdict.label)}</h2>
       <p>${escapeHtml(verdict.detail)}</p>
       ${thinNote ? `<p class="thin-evidence">${escapeHtml(thinNote)}</p>` : ""}
       <p class="counts">${supports} source${supports === 1 ? "" : "s"} line up · ${questions} push back · ${classified.length} checked</p>
-    </section>
+    </section>`;
+}
+
+function renderVerdict(claim, verdict, classified, paging) {
+  evidenceGroups.clear();
+  pagingByGroup.clear();
+  currentBatchResults = [];
+  if (paging) pagingByGroup.set("single", paging);
+
+  resultsEl.innerHTML = `
+    ${verdictSection(claim, verdict, classified)}
     ${evidenceGroup(classified, "single")}
+    ${moreSourcesButton("single", paging)}
     <p class="disclaimer">Wikipedia is a starting point, not a judge. The verdict above is just a guide, the sources are the real answer. Read them before you share the claim.</p>
     <p class="share-hint">Want to send this check to someone? The link in your address bar already holds the claim, just copy it and send it.</p>
     <p><button type="button" id="copy-verdict">Copy the verdict</button></p>`;
@@ -537,6 +672,11 @@ function renderBatch(results) {
     0
   );
   evidenceGroups.clear();
+  pagingByGroup.clear();
+  currentBatchResults = results;
+  results.forEach((result, i) => {
+    if (result.paging) pagingByGroup.set(`batch-${i}`, result.paging);
+  });
 
   const items = results
     .map((result, i) => {
@@ -550,6 +690,7 @@ function renderBatch(results) {
         <p>${escapeHtml(result.verdict.detail)}</p>
         ${thinNote ? `<p class="thin-evidence">${escapeHtml(thinNote)}</p>` : ""}
         ${evidenceGroup(result.classified, `batch-${i}`)}
+        ${moreSourcesButton(`batch-${i}`, result.paging)}
       </details>`;
     })
     .join("");

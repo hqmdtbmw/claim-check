@@ -127,6 +127,64 @@ export function searchQueryFallbacks(claim) {
   });
 }
 
+// How many sources one search page holds. Wikipedia hands back
+// five at a time here, and says how many matches there are in
+// total, so the next page starts five further along.
+export const SEARCH_PAGE_SIZE = 5;
+
+// Work out where the next page of search results starts. The
+// first page starts at 0, the next at 5, then 10, and so on.
+// A bad offset or page size just falls back to the start and
+// the usual page size, so a wrong number never breaks the fetch.
+export function nextSearchOffset(offset, pageSize = SEARCH_PAGE_SIZE) {
+  const from = Number(offset);
+  const size = Number(pageSize);
+  const start = Number.isFinite(from) && from > 0 ? Math.floor(from) : 0;
+  const step = Number.isFinite(size) && size > 0 ? Math.floor(size) : SEARCH_PAGE_SIZE;
+  return start + step;
+}
+
+// Whether there is another page of results worth asking for.
+// The total has to be known: when Wikipedia does not say how
+// many matches there are, this says no, so the button stays
+// hidden instead of fetching a page that may not exist.
+export function hasMoreSearchResults(offset, pageSize, totalHits) {
+  const from = Number(offset);
+  const size = Number(pageSize);
+  const total = Number(totalHits);
+  if (!Number.isFinite(from) || !Number.isFinite(size) || size <= 0) {
+    return false;
+  }
+  if (!Number.isFinite(total)) return false;
+  return from + size < total;
+}
+
+// Merge a fresh page of sources into the ones already shown.
+// An article already on the page is not added again, even if
+// Wikipedia hands it back twice, so the list never shows the
+// same source twice. Titles decide: two entries with the same
+// title, ignoring case and stray spaces, are the same article.
+// The old list keeps its order, the new ones go on the end, and
+// an entry with no title is skipped, it could not be shown
+// properly anyway.
+export function mergeSources(existing, incoming) {
+  const list = (existing || []).filter(Boolean);
+  const seen = new Set(
+    list
+      .map((item) => (item.title || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const merged = [...list];
+  for (const item of incoming || []) {
+    if (!item || typeof item.title !== "string") continue;
+    const key = item.title.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
 // Words in a title that mean the article is about a depiction of
 // the topic, a film, a song or a novel, rather than the topic itself.
 const DEPICTION_WORDS = [

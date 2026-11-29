@@ -96,6 +96,20 @@ form label {
   color: #555;
 }
 
+.more-sources { margin-top: 4px; }
+.more-sources button {
+  font: inherit;
+  font-weight: 700;
+  background: none;
+  border: 2px solid #111212;
+  border-radius: 6px;
+  padding: 8px 16px;
+  cursor: pointer;
+  color: #111212;
+}
+.more-sources button:hover { background: #f5f5f5; }
+.more-sources button:disabled { opacity: 0.6; cursor: wait; }
+
 textarea {
   width: 100%;
   font: inherit;
