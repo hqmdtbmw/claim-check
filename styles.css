@@ -272,6 +272,15 @@ button[type="submit"]:disabled { opacity: 0.6; cursor: wait; }
   border-radius: 6px;
   padding: 18px 20px;
   margin-bottom: 16px;
+  overflow: hidden;
+}
+
+.evidence .thumb {
+  float: left;
+  width: 72px;
+  height: auto;
+  margin: 2px 14px 8px 0;
+  border-radius: 4px;
 }
 
 .evidence header {

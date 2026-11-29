@@ -486,6 +486,20 @@ export function pageUpdatedAt(page) {
   return typeof first.timestamp === "string" ? first.timestamp : "";
 }
 
+// The thumbnail picture for a Wikipedia page, when it has one, so
+// the reader can spot the right article at a glance. Wikipedia
+// hands it back as page.thumbnail.source, the address of a small
+// image. A page with no picture, or a broken page object, gives
+// back null, and the UI just shows the source as before.
+export function sourceThumbnail(page) {
+  try {
+    const source = page && page.thumbnail && page.thumbnail.source;
+    return typeof source === "string" && source ? source : null;
+  } catch {
+    return null;
+  }
+}
+
 // The one line a source card shows about freshness, or "" when
 // there is no date, so the caller can leave it out entirely.
 export function updatedLine(timestamp) {

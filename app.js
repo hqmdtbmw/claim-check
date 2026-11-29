@@ -33,6 +33,7 @@ import {
   searchQueryFallbacks,
   SEARCH_PAGE_SIZE,
   shortenExtract,
+  sourceThumbnail,
   stancesPresent,
   summarizeVerdict,
   thinEvidenceNote,
@@ -265,7 +266,9 @@ function setLoading(loading) {
 // the reader sees. A missing quote just leaves the reason line
 // on its own, never an error. The last revision time says how
 // fresh the article is, and a missing one just leaves the date
-// out. classifyEvidenceForClaim works out from the claim itself
+// out. A page with a thumbnail picture carries its address, so
+// the card can show it next to the source, and a page without
+// one renders exactly as before. classifyEvidenceForClaim works out from the claim itself
 // whether it says "not", and flips the reading when it does,
 // so a debunking article supports "The moon landings were not
 // faked" instead of counting against it. Single checks and batch
@@ -283,6 +286,7 @@ function classifyPages(pages, keywords, claim) {
       extract: page.extract,
       snippet: shortenExtract(page.extract),
       updatedAt: pageUpdatedAt(page),
+      thumbnail: sourceThumbnail(page),
       ...classifyEvidenceForClaim(page.extract, keywords, page.title, claim),
     }));
 }
@@ -442,8 +446,10 @@ async function searchWikipedia(query, offset = 0) {
 async function fetchExtracts(titles) {
   // revisions rides along on the same call, so the last edit time
   // costs no extra request. rvlimit=1 keeps just the latest one.
+  // pageimages rides along too, so each article can carry a small
+  // thumbnail picture, pithumbsize=200 keeps it small.
   const url =
-    `${apiBase()}&action=query&prop=extracts|info|revisions&exintro&explaintext&inprop=url&rvprop=timestamp&rvlimit=1` +
+    `${apiBase()}&action=query&prop=extracts|info|revisions|pageimages&exintro&explaintext&inprop=url&rvprop=timestamp&rvlimit=1&pithumbsize=200` +
     `&titles=${encodeURIComponent(titles.join("|"))}`;
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
@@ -475,8 +481,12 @@ function escapeHtml(text) {
 // there is no quote, the reason line stands on its own. Under the
 // quote, the date the article was last updated, when Wikipedia
 // gives one, so the reader can tell fresh evidence from a page
-// nobody has touched in years. The stance filter only changes
-// which cards show, it never changes the cards themselves.
+// nobody has touched in years. A small picture sits on the left
+// of each source when Wikipedia has one, loaded lazily, and a
+// broken picture just disappears instead of showing a broken
+// icon. A source with no picture looks exactly as it did before.
+// The stance filter only changes which cards show, it never
+// changes the cards themselves.
 function evidenceCards(classified, stance = "all") {
   const shown = filterSourcesByStance(classified, stance);
   if (shown.length === 0) {
@@ -485,8 +495,12 @@ function evidenceCards(classified, stance = "all") {
   return shown
     .map((item) => {
       const updated = updatedLine(item.updatedAt);
+      const thumb = item.thumbnail
+        ? `<img class="thumb" src="${escapeHtml(item.thumbnail)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.remove()">`
+        : "";
       return `
       <article class="evidence ${item.stance}">
+        ${thumb}
         <header>
           <h3>${escapeHtml(item.title)}</h3>
           <span class="stance">${STANCE_LABEL[item.stance]}</span>
