@@ -33,6 +33,9 @@ Then open http://localhost:8000. Or drop the folder on GitHub Pages, Netlify or 
 - "The moon landings were faked". The sources push back hard.
 - "Humans use only 10% of their brains". The sources call it a myth.
 - "Apollo 11 landed the first humans on the Moon". The sources line up.
+- "Vaccines work". The sources line up.
+
+I put the same claims as buttons on the page, so you can tap one instead of typing, and each one always checks as one claim.
 
 ## Tests
 

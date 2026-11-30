@@ -100,6 +100,12 @@ languageSelect.addEventListener("change", () => {
 
 document.querySelectorAll("[data-example]").forEach((button) => {
   button.addEventListener("click", () => {
+    // An example is one claim, so check it as one claim. In
+    // Several claims mode a short example like "Vaccines work"
+    // would be dropped by the batch splitting and the form
+    // would answer "Type at least one claim first", even though
+    // the claim is right there on the button.
+    setMode(false);
     input.value = button.dataset.example;
     form.requestSubmit();
     input.focus();
