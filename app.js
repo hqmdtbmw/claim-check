@@ -722,6 +722,31 @@ function wireCopyButton(button, lines, idleLabel) {
   });
 }
 
+// The button that copies the shareable link for the check on the
+// page. The address bar already holds the claim, or the whole
+// batch, in the hash, so this just copies the full address as it
+// stands. It stays greyed out when there is no link to copy,
+// which only happens when no check has put a claim in the address
+// bar yet. Same clipboard approach as the verdict copy button,
+// with the same kind of fallback when the clipboard is
+// unavailable.
+function wireCopyLinkButton(button) {
+  if (!button) return;
+  button.disabled = !window.location.hash;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      button.textContent = "Copied";
+      setTimeout(() => {
+        button.textContent = "Copy link";
+      }, 2000);
+    } catch {
+      button.textContent =
+        "Copy did not work, copy the link from the address bar instead";
+    }
+  });
+}
+
 // The verdict box for one claim: the claim, the verdict, the
 // thin-evidence note when the sources are thin, and the counts.
 // It is kept apart from the rest of the render so the page can
@@ -752,14 +777,15 @@ function renderVerdict(claim, verdict, classified, paging) {
     ${evidenceGroup(classified, "single")}
     ${moreSourcesButton("single", paging)}
     <p class="disclaimer">Wikipedia is a starting point, not a judge. The verdict above is just a guide, the sources are the real answer. Read them before you share the claim.</p>
-    <p class="share-hint">Want to send this check to someone? The link in your address bar already holds the claim, just copy it and send it.</p>
-    <p><button type="button" id="copy-verdict">Copy the verdict</button></p>`;
+    <p class="share-hint">Want to send this check to someone? The Copy link button below copies the address, and it already holds the claim.</p>
+    <p><button type="button" id="copy-verdict">Copy the verdict</button> <button type="button" id="copy-link">Copy link</button></p>`;
 
   wireCopyButton(
     document.getElementById("copy-verdict"),
     verdictCopyLines(claim, verdict, classified),
     "Copy the verdict"
   );
+  wireCopyLinkButton(document.getElementById("copy-link"));
 }
 
 // The batch results: a compact list, one row per claim, with the
@@ -806,8 +832,8 @@ function renderBatch(results) {
     </section>
     ${items}
     <p class="disclaimer">Wikipedia is a starting point, not a judge. The verdicts above are just a guide, the sources are the real answer. Read them before you share the claims.</p>
-    <p class="share-hint">Want to send these checks to someone? The link in your address bar already holds the whole batch, just copy it and send it.</p>
-    <p><button type="button" id="copy-verdict">Copy all the verdicts</button></p>`;
+    <p class="share-hint">Want to send these checks to someone? The Copy link button below copies the address, and it already holds the whole batch.</p>
+    <p><button type="button" id="copy-verdict">Copy all the verdicts</button> <button type="button" id="copy-link">Copy link</button></p>`;
 
   const lines = batchCopyLines(results);
   wireCopyButton(
@@ -815,4 +841,5 @@ function renderBatch(results) {
     lines,
     "Copy all the verdicts"
   );
+  wireCopyLinkButton(document.getElementById("copy-link"));
 }
