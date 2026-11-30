@@ -196,6 +196,12 @@ historyList.addEventListener("click", (event) => {
   const history = loadHistory(window.localStorage);
   const item = history[parseInt(button.dataset.historyIndex, 10)];
   if (!item) return;
+  // A saved check is one claim, so check it again as one claim.
+  // In Several claims mode a short saved claim like "Vaccines
+  // work" would be dropped by the batch splitting and the form
+  // would answer "Type at least one claim first", even though
+  // the claim is right there in the list.
+  setMode(false);
   input.value = item.claim;
   form.requestSubmit();
   input.focus();
