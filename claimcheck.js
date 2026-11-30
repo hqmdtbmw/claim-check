@@ -255,6 +255,43 @@ export function mergeSources(existing, incoming) {
   return merged;
 }
 
+// Put the pages Wikipedia hands back in the order the search
+// ranked them, so the most relevant article is shown first.
+// Wikipedia returns pages keyed by page id, which sorts by id,
+// not by how well each article matches. Titles match ignoring
+// case and stray spaces, a page listed twice only shows once,
+// and a page the search did not list stays at the end, in the
+// order it came in, instead of vanishing. A page with no title
+// is left out, it could not be shown properly anyway.
+export function orderPagesByTitles(pages, titles) {
+  const list = (pages || []).filter(Boolean);
+  const wanted = (titles || [])
+    .filter((title) => typeof title === "string")
+    .map((title) => title.trim().toLowerCase())
+    .filter(Boolean);
+  const byTitle = new Map();
+  for (const page of list) {
+    const key = (page.title || "").trim().toLowerCase();
+    if (!key || byTitle.has(key)) continue;
+    byTitle.set(key, page);
+  }
+  const ordered = [];
+  const used = new Set();
+  for (const key of wanted) {
+    const page = byTitle.get(key);
+    if (page && !used.has(key)) {
+      ordered.push(page);
+      used.add(key);
+    }
+  }
+  for (const page of list) {
+    const key = (page.title || "").trim().toLowerCase();
+    if (!key || used.has(key)) continue;
+    if (!ordered.includes(page)) ordered.push(page);
+  }
+  return ordered;
+}
+
 // Words in a title that mean the article is about a depiction of
 // the topic, a film, a song or a novel, rather than the topic itself.
 const DEPICTION_WORDS = [

@@ -25,6 +25,7 @@ import {
   mergeSources,
   nextSearchOffset,
   normalizeLanguage,
+  orderPagesByTitles,
   saveLanguage,
   updateHistoryAges,
   loadHistory,
@@ -469,7 +470,14 @@ async function fetchExtracts(titles) {
   if (!response.ok) throw new Error(`Wikipedia lookup failed (${response.status})`);
   const data = await response.json();
   const pages = (data.query && data.query.pages) || {};
-  return Object.values(pages).filter((p) => p.extract);
+  // Wikipedia hands the pages back keyed by page id, which sorts
+  // by id, not by how well each article matches the search. Put
+  // them back in search order, so the closest match is shown
+  // first. A page Wikipedia says is missing is dropped, but a
+  // real article with no extract stays in the list: the reason
+  // line stands on its own, the way the README says it does.
+  const usable = Object.values(pages).filter((p) => !("missing" in p));
+  return orderPagesByTitles(usable, titles);
 }
 
 const STANCE_LABEL = {
